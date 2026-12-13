@@ -24,3 +24,11 @@ jobs:
           for plugin in plugins/*/; do
             claude plugin validate "$plugin" --strict
           done
+
+      # The plugin catalog's submission checks. Not combined with --strict, which would
+      # also fail on its warnings, such as a missing icon.
+      - name: Check plugin catalog requirements
+        run: |
+          for plugin in plugins/*/; do
+            claude plugin validate "$plugin" --profile directory
+          done
