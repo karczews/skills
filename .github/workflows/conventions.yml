@@ -1,0 +1,22 @@
+name: Conventions
+
+on:
+  workflow_call:
+
+jobs:
+  conventions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version-bump check diffs against the base branch
+
+      - name: Check names, versions, links and portability
+        if: github.event_name != 'pull_request'
+        run: python3 scripts/check-plugins.py
+
+      - name: Check names, versions, links, portability and version bumps
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 scripts/check-plugins.py --base "origin/$BASE_REF"
