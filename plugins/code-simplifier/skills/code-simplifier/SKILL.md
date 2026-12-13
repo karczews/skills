@@ -19,9 +19,9 @@ For a set of changes, simplify the changed lines (`git diff <range>`, or `git di
 
 ## 2. Hand off when you can
 
-When you can launch a subagent, hand it the pass for fresh eyes: give it the scope, one sentence on what the change is for, and this file's path (or the text of steps 3-6), and have it run steps 3-6 and return its step 6 report. First copy each file in scope that has uncommitted changes to a folder outside the repo, to diff against later. When it returns, check its whole diff, revert any edit that changes behavior, rerun step 5 if you reverted any, and pass the report on with your reverts added.
+A subagent re-reads the scope before it starts, so hand off only when fresh eyes pay for that: the scope is code you wrote this session and spans more than a few functions. Then give it the scope, one sentence on what the change is for, and this file's path (or the text of steps 3-6), and have it run steps 3-6 and return its step 6 report. First copy each file in scope that has uncommitted changes to a folder outside the repo, to diff against later. When it returns, check its whole diff, revert any edit that changes behavior, rerun step 5 if you reverted any, and pass the report on with your reverts added.
 
-Without subagents, run steps 3-6 yourself.
+Otherwise, or without subagents, run steps 3-6 yourself.
 
 ## 3. Explore
 

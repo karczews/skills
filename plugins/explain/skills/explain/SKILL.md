@@ -54,7 +54,7 @@ These cover the answer, notes, saved files and HTML page. Visuals keep compact n
 - Name the mechanism and the actor: which function calls which, what it returns, what fails and how. Use active voice: "the loader parses the file".
 - Call each thing by its code name, and keep using it. Prefer plain, measured words with numbers over adverbs and metaphors.
 - Mark unverified paths with `(?)` instead of hedging the sentence. Hedge once, only where unsure.
-- Start with the answer and end after the last note. No greeting, praise, summary line or offer of more help.
+- Start with the answer and end after the last note.
 
 ## 6. Follow-ups, save, HTML page
 

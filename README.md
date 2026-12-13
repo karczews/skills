@@ -55,7 +55,7 @@ After changing a config or a `docs/diagramize/*.mmd` source, run `scripts/render
 
 ### code-simplifier
 
-Simplifies recently changed code without changing what it does. It follows the project's conventions, reuses existing helpers, and reverts any edit that adds a failure. When the host can launch subagents, one does the pass with fresh eyes.
+Simplifies recently changed code without changing what it does. It follows the project's conventions, reuses existing helpers, and reverts any edit that adds a failure. When the host can launch subagents and the change is the session's own and spans more than a few functions, a subagent does the pass with fresh eyes.
 
 It runs only when you ask for it, optionally naming files, a directory, a commit range or a branch:
 
