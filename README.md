@@ -84,5 +84,10 @@ plugins/explain/
 Add a matching entry to `.claude-plugin/marketplace.json` with `"source": "./plugins/<name>"`. Keep `name` the same in the directory, `plugin.json`, the main skill's `SKILL.md` and the marketplace entry, and bump `version` in both manifests on every change. Check with:
 
 ```bash
-claude plugin validate .
+claude plugin validate . --strict
+claude plugin validate plugins/<name> --strict
+claude plugin validate plugins/<name> --profile directory
+scripts/check-plugins.py --base main
 ```
+
+The CI workflow (`.github/workflows/ci.yml`) runs these on every pull request; its `gate` job passes only when every check does. `claude plugin validate` needs no Claude login.

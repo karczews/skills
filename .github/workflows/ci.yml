@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml
+
+  conventions:
+    uses: ./.github/workflows/conventions.yml
+
+  gate:
+    # always() so a failed dependency fails the gate instead of skipping it.
+    if: always() && github.event_name == 'pull_request'
+    needs: [validate, conventions]
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      - run: echo "All checks passed"
