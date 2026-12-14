@@ -15,17 +15,26 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKETPLACE = ROOT / ".claude-plugin/marketplace.json"
-SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+# semver.org 2.0.0: no leading zeros, no empty identifiers.
+IDENT = r"(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+SEMVER = re.compile(
+    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    rf"(?:-({IDENT}(?:\.{IDENT})*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z"
+)
 # Names only Claude Code knows. Plain words like Read or Bash are left out:
 # skills use them as English.
 CLAUDE_ONLY = re.compile(
     r"\$ARGUMENTS\b|\$\{?CLAUDE_PLUGIN_ROOT\}?|\b(?:AskUserQuestion|TodoWrite|TaskCreate|"
-    r"TaskUpdate|ExitPlanMode|EnterPlanMode|NotebookEdit|WebFetch|WebSearch|SlashCommand)\b"
+    r"TaskUpdate|TaskGet|TaskList|TaskStop|ExitPlanMode|EnterPlanMode|NotebookEdit|WebFetch|WebSearch|SlashCommand)\b"
 )
-LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+REFERENCE = re.compile(r"^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)", re.M)
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)", re.S | re.M)
+INLINE_CODE = re.compile(r"(`+)[^`].*?\1", re.S)
 
 problems: list[str] = []
 
@@ -36,10 +45,14 @@ def problem(path: Path, message: str) -> None:
 
 def load_json(path: Path) -> dict | None:
     try:
-        return json.loads(path.read_text())
+        data = json.loads(path.read_text())
     except (OSError, ValueError) as error:
         problem(path, f"cannot read: {error}")
         return None
+    if not isinstance(data, dict):
+        problem(path, "top level must be a JSON object")
+        return None
+    return data
 
 
 def frontmatter_name(skill: Path) -> str | None:
@@ -48,32 +61,63 @@ def frontmatter_name(skill: Path) -> str | None:
     if not match:
         problem(skill, "no frontmatter block")
         return None
-    name = re.search(r"^name:\s*['\"]?([^'\"\n]+?)['\"]?\s*$", match.group(1), re.M)
-    if not name:
+    # A quoted scalar, or a plain one that ends at a " #" comment.
+    name = re.search(r"""^name:[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^#\n]*?))[ \t]*(?:[ \t]#.*)?$""",
+                     match.group(1), re.M)
+    value = next((group for group in name.groups() if group is not None), "") if name else ""
+    if not value:
         problem(skill, "frontmatter has no name")
         return None
-    return name.group(1)
+    return value
 
 
 def prose(text: str) -> str:
-    """Drop fenced and inline code, where links and tool names are examples."""
-    text = re.sub(r"^(```|~~~).*?^\1", "", text, flags=re.S | re.M)
-    return re.sub(r"`[^`\n]*`", "", text)
+    """Drop fenced and inline code, where links are examples."""
+    return INLINE_CODE.sub("", FENCE.sub("", text))
+
+
+def link_targets(text: str) -> list[str]:
+    """Destinations of inline links, as CommonMark reads them: <...>, or a run
+    without spaces whose parentheses balance. Then reference definitions."""
+    targets = []
+    for start in (match.end() for match in re.finditer(r"\]\(", text)):
+        rest = text[start:].lstrip(" \t")
+        if rest.startswith("<"):
+            end = rest.find(">")
+            if end > 0 and "\n" not in rest[:end]:
+                targets.append(rest[1:end])
+            continue
+        depth, end = 0, 0
+        while end < len(rest) and not rest[end].isspace():
+            if rest[end] == "(":
+                depth += 1
+            elif rest[end] == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            end += 1
+        if end:
+            targets.append(rest[:end])
+    for match in REFERENCE.finditer(text):
+        target = match.group(1)
+        targets.append(target[1:-1] if target.startswith("<") else target)
+    return targets
 
 
 def check_skill(skill: Path) -> None:
     name = frontmatter_name(skill)
     if name is not None and name != skill.parent.name:
         problem(skill, f"frontmatter name {name!r} does not match folder {skill.parent.name!r}")
-    text = prose(skill.read_text())
+    text = skill.read_text()
+    # Code formatting does not make a tool name portable, so scan all of it.
     for match in CLAUDE_ONLY.finditer(text):
         problem(skill, f"{match.group(0)} works only in Claude Code (see AGENTS.md)")
-    for match in LINK.finditer(text):
-        target = match.group(1).split("#")[0]
-        if not target or re.match(r"[a-z][a-z0-9+.-]*:", target):
+    for link in link_targets(prose(text)):
+        path = unquote(link.split("#")[0].split("?")[0])
+        if not path or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
             continue
-        if not (skill.parent / target).exists():
-            problem(skill, f"link target {match.group(1)!r} does not exist")
+        if not (skill.parent / path).exists():
+            problem(skill, f"link target {link!r} does not exist")
 
 
 def check_plugin(entry: dict) -> None:
@@ -83,6 +127,9 @@ def check_plugin(entry: dict) -> None:
         problem(MARKETPLACE, f"entry {name!r}: source must be a ./ path in this repo")
         return
     plugin = (ROOT / source).resolve()
+    if plugin.parent != (ROOT / "plugins").resolve():
+        problem(MARKETPLACE, f"entry {name!r}: source must be a folder directly under ./plugins")
+        return
     if not plugin.is_dir():
         problem(MARKETPLACE, f"entry {name!r}: source {source} does not exist")
         return
@@ -112,9 +159,19 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
-def semver_key(version: str) -> tuple[int, ...] | None:
+def semver_key(version: str) -> tuple | None:
+    """Sort key for semver.org precedence: a prerelease ranks below its release;
+    numeric identifiers compare as numbers and rank below alphanumeric ones."""
     match = SEMVER.match(version)
-    return tuple(int(part) for part in match.groups()) if match else None
+    if not match:
+        return None
+    major, minor, patch, prerelease = match.groups()
+    core = (int(major), int(minor), int(patch))
+    if prerelease is None:
+        return core + (1, ())
+    identifiers = tuple((0, int(part), "") if part.isdigit() else (1, 0, part)
+                        for part in prerelease.split("."))
+    return core + (0, identifiers)
 
 
 def check_bumps(base: str, entries: list[dict]) -> None:
@@ -141,6 +198,9 @@ def main() -> int:
 
     marketplace = load_json(MARKETPLACE)
     entries = (marketplace or {}).get("plugins", [])
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        problem(MARKETPLACE, "plugins must be a list of objects")
+        entries = []
     for entry in entries:
         check_plugin(entry)
     listed = {(ROOT / str(entry.get("source", ""))).resolve() for entry in entries}

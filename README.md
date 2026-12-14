@@ -86,6 +86,7 @@ Add a matching entry to `.claude-plugin/marketplace.json` with `"source": "./plu
 ```bash
 claude plugin validate . --strict
 claude plugin validate plugins/<name> --strict
+claude plugin validate plugins/<name> --profile directory
 scripts/check-plugins.py --base main
 ```
 
